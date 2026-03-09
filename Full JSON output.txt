@@ -1,0 +1,268 @@
+════════════════════════════════════════════════════════════════
+  Post Fiat Task Node — Signal Consumer Test Suite
+════════════════════════════════════════════════════════════════
+
+────────────────────────────────────────────────────────────────
+  TEST 1 — Valid signals pass schema validation
+────────────────────────────────────────────────────────────────
+  ✓  pf-signal-v1 / APY_DRIFT — accepted
+  ✓  pf-signal-v1 / UTILIZATION_SPIKE — accepted
+  ✓  pf-signal-v1 / TVL_DECLINE — accepted
+  ✓  pf-validator-signal-v1 / MISSED_BLOCKS — accepted
+  ✓  pf-validator-signal-v1 / UNL_CONSENSUS_RISK — accepted
+  ✓  pf-task-v1 / REBALANCE_TASK — accepted
+  ✓  pf-validator-signal-v1 / HIGH_LATENCY — accepted
+
+────────────────────────────────────────────────────────────────
+  TEST 2 — Invalid signals are rejected
+────────────────────────────────────────────────────────────────
+  ✓  missing required field — correctly rejected
+  ✓  unknown schema_version — correctly rejected
+  ✓  invalid severity enum — correctly rejected
+  ✓  non-numeric current_value — correctly rejected
+
+────────────────────────────────────────────────────────────────
+  TEST 3 — Duplicate signal_id is dropped
+────────────────────────────────────────────────────────────────
+2026-03-09T13:30:10Z [INFO    ] pf.signal_consumer — [STUB] REBALANCE_TASK → Pendle | APY_DRIFT | action=QUEUE_REBALANCE_VOTE | $5500
+  ✓  First submission accepted
+  ✓  Second submission (duplicate) returned None
+
+────────────────────────────────────────────────────────────────
+  TEST 4 — CRITICAL yield signals route to actionable tasks
+────────────────────────────────────────────────────────────────
+2026-03-09T13:30:10Z [INFO    ] pf.signal_consumer — [STUB] REBALANCE_TASK → Pendle | APY_DRIFT | action=QUEUE_REBALANCE_VOTE | $5500
+2026-03-09T13:30:10Z [INFO    ] pf.signal_consumer — [STUB] REBALANCE_TASK → Morpho | UTILIZATION_SPIKE | action=STAGE_EXIT | $4000
+  ✓  Pendle APY_DRIFT task produced
+  ✓  APY_DRIFT → QUEUE_REBALANCE_VOTE (got QUEUE_REBALANCE_VOTE)
+  ✓  Morpho UTILIZATION_SPIKE task produced
+  ✓  UTILIZATION_SPIKE → STAGE_EXIT (got STAGE_EXIT)
+  ✓  Pendle position written to state
+  ✓  Position severity recorded as CRITICAL
+
+  Pendle task: {
+    "task_id": "e995f5a4-e9af-4337-ba71-d6b50aa6ef2f",
+    "source_signal_id": "fix-pendle-apy-001",
+    "schema_version": "pf-signal-v1",
+    "signal_type": "APY_DRIFT",
+    "severity": "CRITICAL",
+    "action": "QUEUE_REBALANCE_VOTE",
+    "target": "Pendle:0x9eC4c502D989F04Ba697FDC5E72a7EA867BB6aCF",
+    "outcome_summary": "CRITICAL APY_DRIFT on Pendle. Simulated QUEUE_REBALANCE_VOTE. [STUB: would POST to PF_TASK_ENDPOINT]",
+    "simulated": true,
+    "created_at": "2026-03-09T10:30:10.343803Z"
+}
+
+  Morpho task: {
+    "task_id": "003385b5-cf11-42a6-b0ca-2cdc3500b683",
+    "source_signal_id": "fix-morpho-util-002",
+    "schema_version": "pf-signal-v1",
+    "signal_type": "UTILIZATION_SPIKE",
+    "severity": "CRITICAL",
+    "action": "STAGE_EXIT",
+    "target": "Morpho:0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB",
+    "outcome_summary": "CRITICAL UTILIZATION_SPIKE on Morpho. Simulated STAGE_EXIT. [STUB: would POST to PF_TASK_ENDPOINT]",
+    "simulated": true,
+    "created_at": "2026-03-09T10:30:10.344249Z"
+}
+
+────────────────────────────────────────────────────────────────
+  TEST 5 — WARNING yield signals route to MONITOR
+────────────────────────────────────────────────────────────────
+2026-03-09T13:30:10Z [INFO    ] pf.signal_consumer — [WARN] Maple / TVL_DECLINE → state updated, no action taken
+  ✓  Maple TVL_DECLINE task produced
+  ✓  TVL WARNING → MONITOR (got MONITOR)
+  ✓  Maple position state updated
+
+────────────────────────────────────────────────────────────────
+  TEST 6 — CRITICAL validator signals flag node in state
+────────────────────────────────────────────────────────────────
+2026-03-09T13:30:10Z [INFO    ] pf.signal_consumer — [CRIT] p2p-validator / MISSED_BLOCKS → flagged | action=FLAG_FOR_REVIEW | consensus_at_risk=False
+  ✓  Missed blocks task produced
+  ✓  MISSED_BLOCKS → FLAG_FOR_REVIEW (got FLAG_FOR_REVIEW)
+  ✓  Validator entry written to state
+  ✓  Node is_flagged=True
+  ✓  consensus_at_risk remains False (quorum 78.3%)
+
+────────────────────────────────────────────────────────────────
+  TEST 7 — UNL_CONSENSUS_RISK triggers emergency escalation
+────────────────────────────────────────────────────────────────
+2026-03-09T13:30:10Z [CRITICAL] pf.signal_consumer — [EMERGENCY] UNL consensus risk — quorum_pct=47.3
+  ✓  UNL risk task produced
+  ✓  UNL risk → EMERGENCY_ESCALATION (got EMERGENCY_ESCALATION)
+  ✓  consumer state consensus_at_risk=True after UNL risk signal
+
+  UNL task: {
+    "task_id": "861c5082-ab7c-455e-8be2-209fbf350d7a",
+    "source_signal_id": "fix-unl-risk-005",
+    "schema_version": "pf-validator-signal-v1",
+    "signal_type": "UNL_CONSENSUS_RISK",
+    "severity": "CRITICAL",
+    "action": "EMERGENCY_ESCALATION",
+    "target": "UNL_AGGREGATE",
+    "outcome_summary": "UNL healthy voting power at 47.3% \u2014 below safety threshold. Emergency escalation simulated. [STUB: would broadcast to all operator webhooks + PF_GOVERNANCE_ENDPOINT]",
+    "simulated": true,
+    "created_at": "2026-03-09T10:30:10.347164Z"
+}
+
+────────────────────────────────────────────────────────────────
+  TEST 8 — pf-task-v1 payloads sync state without new task emission
+────────────────────────────────────────────────────────────────
+2026-03-09T13:30:10Z [INFO    ] pf.signal_consumer — [STUB] REBALANCE_TASK → Morpho | UTILIZATION_SPIKE | action=STAGE_EXIT | $4000
+2026-03-09T13:30:10Z [INFO    ] pf.signal_consumer — [TASK SYNC] REBALANCE_TASK / Morpho
+  ✓  Task sync record produced
+  ✓  task-v1 → STATE_SYNC (got STATE_SYNC)
+  ✓  Morpho position action_taken updated to REBALANCE_TASK
+
+────────────────────────────────────────────────────────────────
+  TEST 9 — Full batch: all 7 fixtures, final state snapshot
+────────────────────────────────────────────────────────────────
+2026-03-09T13:30:10Z [INFO    ] pf.signal_consumer — [STUB] REBALANCE_TASK → Pendle | APY_DRIFT | action=QUEUE_REBALANCE_VOTE | $5500
+2026-03-09T13:30:10Z [INFO    ] pf.signal_consumer — [STUB] REBALANCE_TASK → Morpho | UTILIZATION_SPIKE | action=STAGE_EXIT | $4000
+2026-03-09T13:30:10Z [INFO    ] pf.signal_consumer — [WARN] Maple / TVL_DECLINE → state updated, no action taken
+2026-03-09T13:30:10Z [INFO    ] pf.signal_consumer — [CRIT] p2p-validator / MISSED_BLOCKS → flagged | action=FLAG_FOR_REVIEW | consensus_at_risk=False
+2026-03-09T13:30:10Z [CRITICAL] pf.signal_consumer — [EMERGENCY] UNL consensus risk — quorum_pct=47.3
+2026-03-09T13:30:10Z [INFO    ] pf.signal_consumer — [TASK SYNC] REBALANCE_TASK / Morpho
+2026-03-09T13:30:10Z [INFO    ] pf.signal_consumer — [WARN] chorus-one / HIGH_LATENCY → monitoring increased
+  ✓  All 7 fixtures produced task records
+  ✓  ≥3 positions in state
+  ✓  ≥2 validators in state
+  ✓  task_log length matches fixture count
+  ✓  consensus_at_risk=True after UNL risk fixture
+
+  Final state:
+ {
+  "last_updated": "2026-03-09T10:30:10.350941Z",
+  "consensus_at_risk": true,
+  "signal_counts": {
+    "pf-signal-v1/APY_DRIFT/CRITICAL": 1,
+    "pf-signal-v1/UTILIZATION_SPIKE/CRITICAL": 1,
+    "pf-signal-v1/TVL_DECLINE/WARNING": 1,
+    "pf-validator-signal-v1/MISSED_BLOCKS/CRITICAL": 1,
+    "pf-validator-signal-v1/UNL_CONSENSUS_RISK/CRITICAL": 1,
+    "pf-task-v1/REBALANCE_TASK/CRITICAL": 1,
+    "pf-validator-signal-v1/HIGH_LATENCY/WARNING": 1
+  },
+  "positions": {
+    "Pendle:0x9eC4c502D989F04Ba697FDC5E72a7EA867BB6aCF": {
+      "protocol": "Pendle",
+      "pool_id": "0x9eC4c502D989F04Ba697FDC5E72a7EA867BB6aCF",
+      "position_usd": 5500.0,
+      "last_signal_type": "APY_DRIFT",
+      "last_severity": "CRITICAL",
+      "action_taken": "QUEUE_REBALANCE_VOTE",
+      "updated_at": "2026-03-09T10:30:10.348808Z"
+    },
+    "Morpho:0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB": {
+      "protocol": "Morpho",
+      "pool_id": "0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB",
+      "position_usd": 4000.0,
+      "last_signal_type": "UTILIZATION_SPIKE",
+      "last_severity": "CRITICAL",
+      "action_taken": "REBALANCE_TASK",
+      "updated_at": "2026-03-09T10:30:10.350715Z"
+    },
+    "Maple:0x00e0c1ea2085e30e5233e98cfa940ca8cbb1b0b7": {
+      "protocol": "Maple",
+      "pool_id": "0x00e0c1ea2085e30e5233e98cfa940ca8cbb1b0b7",
+      "position_usd": 3500.0,
+      "last_signal_type": "TVL_DECLINE",
+      "last_severity": "WARNING",
+      "action_taken": "MONITOR",
+      "updated_at": "2026-03-09T10:30:10.349579Z"
+    }
+  },
+  "validators": {
+    "pf1val_e5f6a1b2c3d4": {
+      "node_id": "pf1val_e5f6a1b2c3d4",
+      "moniker": "p2p-validator",
+      "last_signal_type": "MISSED_BLOCKS",
+      "last_severity": "CRITICAL",
+      "is_flagged": true,
+      "flag_reason": "MISSED_BLOCKS",
+      "updated_at": "2026-03-09T10:30:10.349897Z"
+    },
+    "pf1val_c3d4e5f6a1b2": {
+      "node_id": "pf1val_c3d4e5f6a1b2",
+      "moniker": "chorus-one",
+      "last_signal_type": "HIGH_LATENCY",
+      "last_severity": "WARNING",
+      "is_flagged": false,
+      "flag_reason": "",
+      "updated_at": "2026-03-09T10:30:10.350949Z"
+    }
+  },
+  "task_log_count": 7,
+  "recent_tasks": [
+    {
+      "task_id": "f53911b2-2cf4-4c3a-8b5d-e62444d176e9",
+      "source_signal_id": "fix-maple-tvl-003",
+      "schema_version": "pf-signal-v1",
+      "signal_type": "TVL_DECLINE",
+      "severity": "WARNING",
+      "action": "MONITOR",
+      "target": "Maple:0x00e0c1ea2085e30e5233e98cfa940ca8cbb1b0b7",
+      "outcome_summary": "WARNING TVL_DECLINE on Maple. State recorded; monitoring.",
+      "simulated": true,
+      "created_at": "2026-03-09T10:30:10.349677Z"
+    },
+    {
+      "task_id": "377de0ea-1317-464b-9ff2-26f28f75bc90",
+      "source_signal_id": "fix-val-missed-004",
+      "schema_version": "pf-validator-signal-v1",
+      "signal_type": "MISSED_BLOCKS",
+      "severity": "CRITICAL",
+      "action": "FLAG_FOR_REVIEW",
+      "target": "pf1val_e5f6a1b2c3d4",
+      "outcome_summary": "CRITICAL MISSED_BLOCKS on p2p-validator. Node flagged. Action: FLAG_FOR_REVIEW. Consensus at risk: False. [STUB: would POST to PF_GOVERNANCE_ENDPOINT]",
+      "simulated": true,
+      "created_at": "2026-03-09T10:30:10.350008Z"
+    },
+    {
+      "task_id": "df58615f-6445-4a27-a4d1-6e3653b66936",
+      "source_signal_id": "fix-unl-risk-005",
+      "schema_version": "pf-validator-signal-v1",
+      "signal_type": "UNL_CONSENSUS_RISK",
+      "severity": "CRITICAL",
+      "action": "EMERGENCY_ESCALATION",
+      "target": "UNL_AGGREGATE",
+      "outcome_summary": "UNL healthy voting power at 47.3% \u2014 below safety threshold. Emergency escalation simulated. [STUB: would broadcast to all operator webhooks + PF_GOVERNANCE_ENDPOINT]",
+      "simulated": true,
+      "created_at": "2026-03-09T10:30:10.350362Z"
+    },
+    {
+      "task_id": "150c8ec7-128a-40b8-85b0-1becc83e60dd",
+      "source_signal_id": "fix-task-rebalance-006",
+      "schema_version": "pf-task-v1",
+      "signal_type": "REBALANCE_TASK",
+      "severity": "CRITICAL",
+      "action": "STATE_SYNC",
+      "target": "Morpho:0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB",
+      "outcome_summary": "Hive Mind task REBALANCE_TASK recorded for state sync. No new task emitted.",
+      "simulated": true,
+      "created_at": "2026-03-09T10:30:10.350737Z"
+    },
+    {
+      "task_id": "1a52806a-1f43-4a16-8626-d51db3a978ce",
+      "source_signal_id": "fix-val-latency-007",
+      "schema_version": "pf-validator-signal-v1",
+      "signal_type": "HIGH_LATENCY",
+      "severity": "WARNING",
+      "action": "INCREASE_MONITORING",
+      "target": "pf1val_c3d4e5f6a1b2",
+      "outcome_summary": "WARNING HIGH_LATENCY on chorus-one. Monitoring frequency increased. No governance action yet.",
+      "simulated": true,
+      "created_at": "2026-03-09T10:30:10.351048Z"
+    }
+  ]
+}
+
+────────────────────────────────────────────────────────────────
+  TEST 10 — Malformed JSON string is dropped gracefully
+────────────────────────────────────────────────────────────────
+2026-03-09T13:30:10Z [WARNING ] pf.signal_consumer — JSON parse error — dropping: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)
+  ✓  Malformed JSON returns None without raising
+
+════════════════════════════════════════════════════════════════
+  Results: 39 passed  |  0 failed
+════════════════════════════════════════════════════════════════

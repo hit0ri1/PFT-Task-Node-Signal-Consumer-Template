@@ -1,0 +1,102 @@
+════════════════════════════════════════════════════════════════
+  Post Fiat Task Node — Signal Consumer Test Suite
+════════════════════════════════════════════════════════════════
+
+────────────────────────────────────────────────────────────────
+  TEST 1 — Valid signals pass schema validation
+────────────────────────────────────────────────────────────────
+  ✓  pf-signal-v1 / APY_DRIFT — accepted
+  ✓  pf-signal-v1 / UTILIZATION_SPIKE — accepted
+  ✓  pf-signal-v1 / TVL_DECLINE — accepted
+  ✓  pf-validator-signal-v1 / MISSED_BLOCKS — accepted
+  ✓  pf-validator-signal-v1 / UNL_CONSENSUS_RISK — accepted
+  ✓  pf-task-v1 / REBALANCE_TASK — accepted
+  ✓  pf-validator-signal-v1 / HIGH_LATENCY — accepted
+
+────────────────────────────────────────────────────────────────
+  TEST 2 — Invalid signals are rejected
+────────────────────────────────────────────────────────────────
+  ✓  missing required field — correctly rejected
+  ✓  unknown schema_version — correctly rejected
+  ✓  invalid severity enum — correctly rejected
+  ✓  non-numeric current_value — correctly rejected
+
+────────────────────────────────────────────────────────────────
+  TEST 3 — Duplicate signal_id is dropped
+────────────────────────────────────────────────────────────────
+2026-03-09T13:29:33Z [INFO    ] pf.signal_consumer — [STUB] REBALANCE_TASK → Pendle | APY_DRIFT | action=QUEUE_REBALANCE_VOTE | $5500
+  ✓  First submission accepted
+  ✓  Second submission (duplicate) returned None
+
+────────────────────────────────────────────────────────────────
+  TEST 4 — CRITICAL yield signals route to actionable tasks
+────────────────────────────────────────────────────────────────
+2026-03-09T13:29:33Z [INFO    ] pf.signal_consumer — [STUB] REBALANCE_TASK → Pendle | APY_DRIFT | action=QUEUE_REBALANCE_VOTE | $5500
+2026-03-09T13:29:33Z [INFO    ] pf.signal_consumer — [STUB] REBALANCE_TASK → Morpho | UTILIZATION_SPIKE | action=STAGE_EXIT | $4000
+  ✓  Pendle APY_DRIFT task produced
+  ✓  APY_DRIFT → QUEUE_REBALANCE_VOTE (got QUEUE_REBALANCE_VOTE)
+  ✓  Morpho UTILIZATION_SPIKE task produced
+  ✓  UTILIZATION_SPIKE → STAGE_EXIT (got STAGE_EXIT)
+  ✓  Pendle position written to state
+  ✓  Position severity recorded as CRITICAL
+
+────────────────────────────────────────────────────────────────
+  TEST 5 — WARNING yield signals route to MONITOR
+────────────────────────────────────────────────────────────────
+2026-03-09T13:29:33Z [INFO    ] pf.signal_consumer — [WARN] Maple / TVL_DECLINE → state updated, no action taken
+  ✓  Maple TVL_DECLINE task produced
+  ✓  TVL WARNING → MONITOR (got MONITOR)
+  ✓  Maple position state updated
+
+────────────────────────────────────────────────────────────────
+  TEST 6 — CRITICAL validator signals flag node in state
+────────────────────────────────────────────────────────────────
+2026-03-09T13:29:33Z [INFO    ] pf.signal_consumer — [CRIT] p2p-validator / MISSED_BLOCKS → flagged | action=FLAG_FOR_REVIEW | consensus_at_risk=False
+  ✓  Missed blocks task produced
+  ✓  MISSED_BLOCKS → FLAG_FOR_REVIEW (got FLAG_FOR_REVIEW)
+  ✓  Validator entry written to state
+  ✓  Node is_flagged=True
+  ✓  consensus_at_risk remains False (quorum 78.3%)
+
+────────────────────────────────────────────────────────────────
+  TEST 7 — UNL_CONSENSUS_RISK triggers emergency escalation
+────────────────────────────────────────────────────────────────
+2026-03-09T13:29:33Z [CRITICAL] pf.signal_consumer — [EMERGENCY] UNL consensus risk — quorum_pct=47.3
+  ✓  UNL risk task produced
+  ✓  UNL risk → EMERGENCY_ESCALATION (got EMERGENCY_ESCALATION)
+  ✓  consumer state consensus_at_risk=True after UNL risk signal
+
+────────────────────────────────────────────────────────────────
+  TEST 8 — pf-task-v1 payloads sync state without new task emission
+────────────────────────────────────────────────────────────────
+2026-03-09T13:29:33Z [INFO    ] pf.signal_consumer — [STUB] REBALANCE_TASK → Morpho | UTILIZATION_SPIKE | action=STAGE_EXIT | $4000
+2026-03-09T13:29:33Z [INFO    ] pf.signal_consumer — [TASK SYNC] REBALANCE_TASK / Morpho
+  ✓  Task sync record produced
+  ✓  task-v1 → STATE_SYNC (got STATE_SYNC)
+  ✓  Morpho position action_taken updated to REBALANCE_TASK
+
+────────────────────────────────────────────────────────────────
+  TEST 9 — Full batch: all 7 fixtures, final state snapshot
+────────────────────────────────────────────────────────────────
+2026-03-09T13:29:33Z [INFO    ] pf.signal_consumer — [STUB] REBALANCE_TASK → Pendle | APY_DRIFT | action=QUEUE_REBALANCE_VOTE | $5500
+2026-03-09T13:29:33Z [INFO    ] pf.signal_consumer — [STUB] REBALANCE_TASK → Morpho | UTILIZATION_SPIKE | action=STAGE_EXIT | $4000
+2026-03-09T13:29:33Z [INFO    ] pf.signal_consumer — [WARN] Maple / TVL_DECLINE → state updated, no action taken
+2026-03-09T13:29:33Z [INFO    ] pf.signal_consumer — [CRIT] p2p-validator / MISSED_BLOCKS → flagged | action=FLAG_FOR_REVIEW | consensus_at_risk=False
+2026-03-09T13:29:33Z [CRITICAL] pf.signal_consumer — [EMERGENCY] UNL consensus risk — quorum_pct=47.3
+2026-03-09T13:29:33Z [INFO    ] pf.signal_consumer — [TASK SYNC] REBALANCE_TASK / Morpho
+2026-03-09T13:29:33Z [INFO    ] pf.signal_consumer — [WARN] chorus-one / HIGH_LATENCY → monitoring increased
+  ✓  All 7 fixtures produced task records
+  ✓  ≥3 positions in state
+  ✓  ≥2 validators in state
+  ✓  task_log length matches fixture count
+  ✓  consensus_at_risk=True after UNL risk fixture
+
+────────────────────────────────────────────────────────────────
+  TEST 10 — Malformed JSON string is dropped gracefully
+────────────────────────────────────────────────────────────────
+2026-03-09T13:29:33Z [WARNING ] pf.signal_consumer — JSON parse error — dropping: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)
+  ✓  Malformed JSON returns None without raising
+
+════════════════════════════════════════════════════════════════
+  Results: 39 passed  |  0 failed
+════════════════════════════════════════════════════════════════
